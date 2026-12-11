@@ -10,6 +10,8 @@ Usage
 
 .. code-block:: python
 
+    import re
+
     from aiohttp import web
     from aiohttp_middlewares import (
         NON_IDEMPOTENT_METHODS,
@@ -18,7 +20,7 @@ Usage
 
     # Basic usage (shield by handler method)
     app = web.Application(
-        middlewares=[shield_middleware(methods=IDEMPOTENT_METHODS)]
+        middlewares=[shield_middleware(methods=NON_IDEMPOTENT_METHODS)]
     )
 
     # Shield by handler URL
@@ -82,26 +84,29 @@ def shield_middleware(
     Ensure that handler execution would not break on
     :class:`asyncio.CancelledError`.
 
-    Shielding handlers allow to avoid breaking handler execution on
-    :class:`asyncio.CancelledError` (this happens for example while client
-    closes conneciton, but server still not ready to fullify response).
+    Shielding lets a handler finish if its caller is cancelled, for example
+    when the client disconnects before the server is ready to respond.
 
-    In most cases you need to shield non-idempotent methods (``POST``, ``PUT``,
-    ``PATCH``, ``DELETE``) and ignore shielding idempotent ``GET``, ``HEAD``,
-    ``OPTIONS`` and ``TRACE`` requests.
+    The predefined ``NON_IDEMPOTENT_METHODS`` collection contains the write
+    methods ``POST``, ``PUT``, ``PATCH``, and ``DELETE``. Pass an explicit
+    method or URL collection to limit shielding to the handlers that need it.
 
     More details about shielding coroutines in official Python docs:
     :func:`asyncio.shield`
 
-    Other possibility to allow shielding request handlers by URLs dict. In that
-    case  order of dict keys is necessary as they will be processed from first
-    to last added.
+    With a URL mapping, the first matching path determines which methods are
+    shielded. A request whose method is not listed does not fall through to
+    later entries.
 
-    To shield all non-idempotent methods you need to:
+    To shield the predefined write methods:
 
     .. code-block:: python
 
         from aiohttp import web
+        from aiohttp_middlewares import (
+            NON_IDEMPOTENT_METHODS,
+            shield_middleware,
+        )
 
         app = web.Application(
             middlewares=[
@@ -109,18 +114,27 @@ def shield_middleware(
             ]
         )
 
-    To shield all non-idempotent methods and ``GET`` requests to
+    To shield the predefined write methods and ``GET`` requests to
     ``/downloads/*`` URLs:
 
     .. code-block:: python
 
         import re
 
+        from aiohttp import web
+        from aiohttp_middlewares import (
+            NON_IDEMPOTENT_METHODS,
+            shield_middleware,
+        )
+
         app = web.Application(
             middlewares=[
                 shield_middleware(
                     urls={
-                        re.compile(r"^/downloads/.*$"): "GET",
+                        re.compile(r"^/downloads/.*$"): (
+                            "GET",
+                            *NON_IDEMPOTENT_METHODS,
+                        ),
                         re.compile(r".*"): NON_IDEMPOTENT_METHODS,
                     }
                 )
@@ -128,9 +142,9 @@ def shield_middleware(
         )
 
     :param methods:
-        Methods to shield. Use ``aiohttp_middlewares.IDEMPOTENT_METHODS`` to
-        shield requests to all idempotent methods (``POST``, ``PUT``,
-        ``PATCH``, ``DELETE``). Do not mix with ``urls``.
+        Methods to shield. Use ``aiohttp_middlewares.NON_IDEMPOTENT_METHODS``
+        for ``POST``, ``PUT``, ``PATCH``, and ``DELETE``. Do not mix with
+        ``urls``.
     :param urls:
         URLs to shield. Supports passing collection of strings or regexps or
         dict where key is a string or regexp and value is a method or
